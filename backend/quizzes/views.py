@@ -64,6 +64,7 @@ class ProctoringUnavailable(APIException):
     default_code = "proctoring_unavailable"
 
 
+
 def ensure_attempt_proctoring(attempt):
     if not attempt.quiz.proctoring_enabled:
         if attempt.proctoring_status != "disabled":
@@ -71,16 +72,70 @@ def ensure_attempt_proctoring(attempt):
             attempt.save(update_fields=("proctoring_status",))
         return
 
-    if attempt.proctoring_session_id:
-        return
-
     service = ProctoringService()
 
+    # Check whether an existing session is still valid.
+    if attempt.proctoring_session_id:
+        try:
+            existing_session = service.get_session(
+                attempt.proctoring_session_id
+            )
+
+            if not existing_session.get("closed", False):
+                return
+
+            logger.info(
+                "Proctoring session %s is closed for attempt %s. "
+                "Creating a replacement.",
+                attempt.proctoring_session_id,
+                attempt.id,
+            )
+
+        except ProctoringServiceError as exc:
+            if "HTTP 404" not in str(exc):
+                logger.warning(
+                    "Could not verify proctoring session for "
+                    "attempt %s: %s",
+                    attempt.id,
+                    exc,
+                )
+                attempt.proctoring_status = "unavailable"
+                attempt.save(update_fields=("proctoring_status",))
+
+                if attempt.quiz.proctoring_required:
+                    raise ProctoringUnavailable()
+                return
+
+            logger.info(
+                "Stale proctoring session %s for attempt %s. "
+                "Creating a replacement.",
+                attempt.proctoring_session_id,
+                attempt.id,
+            )
+
+        # Clear the stale or closed session reference.
+        attempt.proctoring_session_id = ""
+        attempt.proctoring_status = ""
+        attempt.save(
+            update_fields=(
+                "proctoring_session_id",
+                "proctoring_status",
+            )
+        )
+
+    # Create a new session.
     try:
         result = service.create_session(attempt)
-    except ProctoringServiceError:
+
+    except ProctoringServiceError as exc:
+        logger.warning(
+            "Could not create proctoring session for attempt %s: %s",
+            attempt.id,
+            exc,
+        )
         attempt.proctoring_status = "unavailable"
         attempt.save(update_fields=("proctoring_status",))
+
         if attempt.quiz.proctoring_required:
             raise ProctoringUnavailable()
         return
@@ -88,14 +143,16 @@ def ensure_attempt_proctoring(attempt):
     attempt.proctoring_session_id = result["session_id"]
     attempt.proctoring_status = "active"
     attempt.proctoring_started_at = timezone.now()
+    attempt.proctoring_closed_at = None
+
     attempt.save(
         update_fields=(
             "proctoring_session_id",
             "proctoring_status",
             "proctoring_started_at",
+            "proctoring_closed_at",
         )
     )
-
 
 class IsQuizOwnerOrAdmin(IsOwnerOrAdmin):
     owner_field = "teacher"
@@ -568,6 +625,7 @@ class ProctoringFrameView(APIView):
             student=request.user,
             completed_at__isnull=True,
         )
+        ensure_attempt_proctoring(attempt)
 
         if not attempt.proctoring_session_id:
             return Response(
@@ -830,6 +888,7 @@ class ProctoringSourceStatusView(APIView):
             student=request.user,
             completed_at__isnull=True,
         )
+        ensure_attempt_proctoring(attempt)
 
         if not attempt.proctoring_session_id:
             return Response(

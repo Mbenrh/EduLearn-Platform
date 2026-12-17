@@ -2,8 +2,16 @@ import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
 
-import siteConfiguration from './.figma/make/site.json'
+const siteConfigurationPath = path.resolve(import.meta.dirname, './.figma/make/site.json')
+const siteConfiguration: FigmaSiteConfiguration = existsSync(siteConfigurationPath)
+  ? JSON.parse(readFileSync(siteConfigurationPath, 'utf8')) as FigmaSiteConfiguration
+  : {
+      title: 'EduLearn',
+      description: '',
+      language: 'fr',
+    }
 
 
 // Vite config — https://vitejs.dev/config/
@@ -27,7 +35,7 @@ react(),
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, './src'),
+        '@': path.resolve(import.meta.dirname, './src'),
       },
     },
     server: {

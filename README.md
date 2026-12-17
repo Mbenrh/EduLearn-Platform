@@ -79,6 +79,17 @@ backend/requirements.txt
 
 ## Local setup
 
+### One-command setup
+
+```powershell
+.\setup.ps1
+.\start.ps1
+```
+
+The setup script creates a local virtual environment and `.env` only when those
+paths do not exist. It does not overwrite an existing environment file or
+database.
+
 ### Backend
 
 ```powershell

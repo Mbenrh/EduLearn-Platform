@@ -75,3 +75,6 @@ staticfiles/
 # Tests
 .coverage
 .pytest_cache/
+# Local deployment backups
+deployment-backup/
+ 
